@@ -187,6 +187,8 @@ def render_calculator(uid):
     base_time_delta = data["air_time"] - data["rail_time"]
 
     st.subheader(f"{city1} - {city2}")
+    mode_tracker_key = f"last_mode_{uid}"
+    previous_mode = st.session_state.get(mode_tracker_key, PREDICT_MODE)
 
     with st.container(border=True):
         top_left, top_right = st.columns([1.1, 1])
@@ -250,11 +252,14 @@ def render_calculator(uid):
     asc = const_input
     observed_share_pct = None
     if mode == CALIBRATE_MODE:
+        slider_key = f"observed_share_{uid}"
+        if previous_mode != CALIBRATE_MODE:
+            st.session_state[slider_key] = default_observed_share_pct
+
         cal_left, cal_right = st.columns([1, 1.35])
         with cal_left:
             with st.container(border=True):
                 st.markdown("#### 现实份额校准")
-                slider_key = f"observed_share_{uid}"
                 slider_col, reset_col = st.columns([5, 1])
                 with reset_col:
                     st.write("")
@@ -321,6 +326,8 @@ def render_calculator(uid):
                 f"民航 {fmt_pct_delta(p_air - base_p_air)}  |  "
                 f"高铁 {fmt_pct_delta(p_rail - base_p_rail)}"
             )
+
+    st.session_state[mode_tracker_key] = mode
 
 
 tab1, tab2 = st.tabs(["长沙 - 上海", "上海 - 贵阳"])
