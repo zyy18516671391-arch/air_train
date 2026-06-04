@@ -4,6 +4,8 @@ import streamlit as st
 
 
 WORK_HOURS = 1984
+PREDICT_MODE = "纯预测模式（不知道真实市场份额）"
+CALIBRATE_MODE = "现实校准模式（已知真实市场份额）"
 
 OD_DATA = {
     "cs_sh": {
@@ -149,8 +151,27 @@ def render_calculator(uid):
     model = data["models"][model_name]
     sync_model_defaults(uid, model_name, model)
 
-    rp_enabled = st.checkbox("RP修正", value=True, key=f"rp_{uid}",
-                             help="启用后 ASC 由现实市占率校准；关闭后直接使用回归常数项")
+    mode = st.radio(
+        "选择使用模式",
+        [PREDICT_MODE, CALIBRATE_MODE],
+        index=0,
+        key=f"mode_{uid}",
+        horizontal=True,
+        help="不知道真实市场份额时使用纯预测模式；已知真实市场份额时使用现实校准模式。",
+    )
+
+    observed_share = None
+    if mode == CALIBRATE_MODE:
+        observed_share_pct = st.slider(
+            "基准观测民航份额 (%)",
+            min_value=0,
+            max_value=100,
+            value=int(round(data["real_p_air"] * 100)),
+            step=1,
+            key=f"observed_share_{uid}",
+            help="用于 RP 修正常数项 ASC；0% 和 100% 会导致 Logit 校准项无穷大。",
+        )
+        observed_share = observed_share_pct / 100
 
     col_coef1, col_coef2, col_coef3, col_coef4 = st.columns(4)
     with col_coef1:
@@ -192,12 +213,14 @@ def render_calculator(uid):
     time_delta = air_time - rail_time
     mean_price_delta = data["air_price"] - data["rail_price"]
     mean_time_delta = data["air_time"] - data["rail_time"]
-    if rp_enabled:
-        asc = math.log(data["real_p_air"] / (1 - data["real_p_air"])) - beta_p * (mean_price_delta / 100) - beta_t * mean_time_delta
+    if mode == CALIBRATE_MODE and 0 < observed_share < 1:
+        asc = math.log(observed_share / (1 - observed_share)) - beta_p * (mean_price_delta / 100) - beta_t * mean_time_delta
     else:
         asc = const_input
-    u_air = asc + beta_p * (price_delta / 100) + beta_t * time_delta
-    p_air, p_train = logit_share(u_air)
+    can_calculate = mode != CALIBRATE_MODE or 0 < observed_share < 1
+    if can_calculate:
+        u_air = asc + beta_p * (price_delta / 100) + beta_t * time_delta
+        p_air, p_train = logit_share(u_air)
 
     col_delta1, col_delta2 = st.columns(2)
     col_delta1.metric("票价差（民航-高铁）", f"{price_delta:.1f} 元")
@@ -219,7 +242,11 @@ def render_calculator(uid):
     st.markdown("---")
     st.header("4. 计算结果")
 
-    if rp_enabled:
+    if not can_calculate:
+        st.error("0% 和 100% 会导致 Logit 校准项无穷大，请将基准观测民航份额调整到 1%-99% 后再计算。")
+        return
+
+    if mode == CALIBRATE_MODE:
         st.info(f"RP修正后 ASC = **{asc:.6f}**")
 
     col_u1, col_u2 = st.columns(2)
