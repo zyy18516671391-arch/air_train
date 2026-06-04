@@ -146,6 +146,10 @@ def fmt_pct_delta(value):
     return f"{value:+.2%}"
 
 
+def rounded_share_pct(value):
+    return min(99, max(1, math.floor(value * 100 + 0.5)))
+
+
 def render_asc_curve(beta_p, beta_t, base_price_delta, base_time_delta, observed_share_pct):
     rows = []
     for share_pct in range(1, 100):
@@ -241,6 +245,7 @@ def render_calculator(uid):
     base_u_air, base_p_air, base_p_rail = share_from_asc(
         const_input, beta_p, beta_t, price_delta, time_delta
     )
+    default_observed_share_pct = rounded_share_pct(base_p_air)
 
     asc = const_input
     observed_share_pct = None
@@ -249,15 +254,28 @@ def render_calculator(uid):
         with cal_left:
             with st.container(border=True):
                 st.markdown("#### 现实份额校准")
-                observed_share_pct = st.slider(
-                    "基准观测民航份额 (%)",
-                    min_value=1,
-                    max_value=99,
-                    value=int(round(data["real_p_air"] * 100)),
-                    step=1,
-                    key=f"observed_share_{uid}",
-                    help="用于 RP 修正常数项 ASC。",
-                )
+                slider_key = f"observed_share_{uid}"
+                slider_col, reset_col = st.columns([5, 1])
+                with reset_col:
+                    st.write("")
+                    if st.button(
+                        "复位",
+                        key=f"rst_observed_share_{uid}",
+                        help=f"恢复到纯预测结果：{default_observed_share_pct}%",
+                    ):
+                        st.session_state[slider_key] = default_observed_share_pct
+                        st.rerun()
+                with slider_col:
+                    observed_share_pct = st.slider(
+                        "基准观测民航份额 (%)",
+                        min_value=1,
+                        max_value=99,
+                        value=default_observed_share_pct,
+                        step=1,
+                        key=slider_key,
+                        help="用于 RP 修正常数项 ASC。",
+                    )
+                st.caption(f"复位值来自当前纯预测民航分担率：{default_observed_share_pct}%")
                 observed_share = observed_share_pct / 100
                 asc = calibrated_asc(
                     observed_share, beta_p, beta_t, base_price_delta, base_time_delta
