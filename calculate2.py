@@ -205,44 +205,36 @@ def render_calculator(uid):
             model = data["models"][model_name]
             sync_model_defaults(uid, model_name, model)
 
-    params_col, trip_col = st.columns([1, 1.35])
-    with params_col:
-        with st.container(border=True):
-            st.markdown("#### 模型参数")
-            p1, p2, p3 = st.columns(3)
-            with p1:
-                const_input = input_with_reset(
-                    "ASC", model["const"], key=f"const_{uid}", fmt="%.6f"
-                )
-            with p2:
-                beta_p = input_with_reset(
-                    "票价系数 beta_p", model["beta_p"], key=f"beta_p_{uid}", fmt="%.6f"
-                )
-            with p3:
-                beta_t = input_with_reset(
-                    "时间系数 beta_t", model["beta_t"], key=f"beta_t_{uid}", fmt="%.6f"
-                )
-
-    with trip_col:
-        with st.container(border=True):
-            st.markdown("#### 出行属性")
-            air_col, rail_col = st.columns(2)
-            with air_col:
-                st.markdown("**民航 Air**")
-                air_price = input_with_reset(
-                    "全程票价 (元)", data["air_price"], key=f"air_price_{uid}", step=1.0
-                )
-                air_time = input_with_reset(
-                    "门到门时间 (小时)", data["air_time"], key=f"air_time_{uid}", step=0.1
-                )
-            with rail_col:
-                st.markdown("**高铁 Rail**")
-                rail_price = input_with_reset(
-                    "全程票价 (元)", data["rail_price"], key=f"rail_price_{uid}", step=1.0
-                )
-                rail_time = input_with_reset(
-                    "门到门时间 (小时)", data["rail_time"], key=f"rail_time_{uid}", step=0.1
-                )
+    with st.container(border=True):
+        st.markdown("#### 参数与出行条件")
+        param_col, air_col, rail_col = st.columns([1.05, 1, 1])
+        with param_col:
+            st.markdown("**模型参数**")
+            const_input = input_with_reset(
+                "ASC", model["const"], key=f"const_{uid}", fmt="%.6f"
+            )
+            beta_p = input_with_reset(
+                "票价系数 beta_p", model["beta_p"], key=f"beta_p_{uid}", fmt="%.6f"
+            )
+            beta_t = input_with_reset(
+                "时间系数 beta_t", model["beta_t"], key=f"beta_t_{uid}", fmt="%.6f"
+            )
+        with air_col:
+            st.markdown("**民航 Air**")
+            air_price = input_with_reset(
+                "全程票价 (元)", data["air_price"], key=f"air_price_{uid}", step=1.0
+            )
+            air_time = input_with_reset(
+                "门到门时间 (小时)", data["air_time"], key=f"air_time_{uid}", step=0.1
+            )
+        with rail_col:
+            st.markdown("**高铁 Rail**")
+            rail_price = input_with_reset(
+                "全程票价 (元)", data["rail_price"], key=f"rail_price_{uid}", step=1.0
+            )
+            rail_time = input_with_reset(
+                "门到门时间 (小时)", data["rail_time"], key=f"rail_time_{uid}", step=0.1
+            )
 
     price_delta = air_price - rail_price
     time_delta = air_time - rail_time
@@ -296,22 +288,21 @@ def render_calculator(uid):
         d3.metric("民航相对效用 U_air", f"{u_air:.4f}")
         d4.metric("高铁基准效用 U_rail", "0.0000")
 
+        r1, r2 = st.columns(2)
+        r1.success(f"### 民航分担率 {fmt_pct(p_air)}")
+        r2.success(f"### 高铁分担率 {fmt_pct(p_rail)}")
+
         if mode == CALIBRATE_MODE:
-            r1, r2, r3 = st.columns(3)
-            with r1:
-                st.info(f"**修正前**\n\n民航 {fmt_pct(base_p_air)}  |  高铁 {fmt_pct(base_p_rail)}")
-            with r2:
-                st.success(f"**修正后**\n\n民航 {fmt_pct(p_air)}  |  高铁 {fmt_pct(p_rail)}")
-            with r3:
-                st.warning(
-                    "**变化幅度**\n\n"
-                    f"民航 {fmt_pct_delta(p_air - base_p_air)}  |  "
-                    f"高铁 {fmt_pct_delta(p_rail - base_p_rail)}"
-                )
-        else:
-            r1, r2 = st.columns(2)
-            r1.success(f"### 民航分担率 {fmt_pct(p_air)}")
-            r2.success(f"### 高铁分担率 {fmt_pct(p_rail)}")
+            st.markdown("##### 校准影响")
+            before_col, change_col = st.columns(2)
+            before_col.info(
+                f"**修正前**\n\n民航 {fmt_pct(base_p_air)}  |  高铁 {fmt_pct(base_p_rail)}"
+            )
+            change_col.warning(
+                "**变化幅度**\n\n"
+                f"民航 {fmt_pct_delta(p_air - base_p_air)}  |  "
+                f"高铁 {fmt_pct_delta(p_rail - base_p_rail)}"
+            )
 
 
 tab1, tab2 = st.tabs(["长沙 - 上海", "上海 - 贵阳"])
