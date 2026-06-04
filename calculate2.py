@@ -179,25 +179,17 @@ def render_asc_curve(beta_p, beta_t, base_price_delta, base_time_delta, observed
     st.altair_chart((line + point).properties(height=280), width="stretch")
 
 
-def render_share_process(asc, beta_p, beta_t, price_delta, time_delta, u_air, p_air, p_rail):
-    st.markdown("##### 分担率计算过程")
-    st.caption(
-        f"当前代入：ASC={asc:.6f}，beta_p={beta_p:.6f}，beta_t={beta_t:.6f}，"
-        f"Delta_P={price_delta:.1f} 元，Delta_T={time_delta:.1f} 小时"
-    )
+def render_share_formula(u_air, p_air, p_rail):
+    st.markdown("##### 分担率公式与结果")
     st.latex(
-        rf"""
+        r"""
         \begin{{align*}}
-        U_{{air}} &= ASC + \beta_p \cdot \frac{{\Delta P}}{{100}} + \beta_t \cdot \Delta T \\
-        &= {asc:.6f} + ({beta_p:.6f}) \cdot \frac{{{price_delta:.1f}}}{{100}} + ({beta_t:.6f}) \cdot ({time_delta:.1f}) \\
-        &= {u_air:.4f} \\
-        P_{{air}} &= \frac{{e^{{U_{{air}}}}}}{{e^{{U_{{air}}}} + e^{{U_{{rail}}}}}}
-        = \frac{{e^{{{u_air:.4f}}}}}{{e^{{{u_air:.4f}}} + 1}}
-        = {p_air:.2%} \\
-        P_{{rail}} &= 1 - P_{{air}} = {p_rail:.2%}
+        U_{{air}} &= ASC + \beta_p \cdot \frac{{\Delta P}}{{100}} + \beta_t \cdot \Delta T,\quad U_{{rail}}=0 \\
+        P_{{air}} &= \frac{{e^{{U_{{air}}}}}}{{e^{{U_{{air}}}} + e^{{U_{{rail}}}}}},\quad P_{{rail}}=1-P_{{air}}
         \end{{align*}}
         """
     )
+    st.caption(f"当前结果：U_air={u_air:.4f}，P_air={p_air:.2%}，P_rail={p_rail:.2%}")
 
 
 def render_calculator(uid):
@@ -332,10 +324,10 @@ def render_calculator(uid):
         d3.metric("民航相对效用 U_air", f"{u_air:.4f}")
         d4.metric("高铁基准效用 U_rail", "0.0000")
 
+        render_share_formula(u_air, p_air, p_rail)
         r1, r2 = st.columns(2)
         r1.success(f"### 民航分担率 {fmt_pct(p_air)}")
         r2.success(f"### 高铁分担率 {fmt_pct(p_rail)}")
-        render_share_process(asc, beta_p, beta_t, price_delta, time_delta, u_air, p_air, p_rail)
 
         if mode == CALIBRATE_MODE:
             st.markdown("##### 校准影响")
