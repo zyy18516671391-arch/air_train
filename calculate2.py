@@ -183,10 +183,10 @@ def render_share_formula(u_air, p_air, p_rail):
     st.markdown("##### 分担率公式与结果")
     st.latex(
         r"""
-        \begin{{align*}}
-        U_{{air}} &= ASC + \beta_p \cdot \frac{{\Delta P}}{{100}} + \beta_t \cdot \Delta T,\quad U_{{rail}}=0 \\
-        P_{{air}} &= \frac{{e^{{U_{{air}}}}}}{{e^{{U_{{air}}}} + e^{{U_{{rail}}}}}},\quad P_{{rail}}=1-P_{{air}}
-        \end{{align*}}
+        \begin{aligned}
+        U_{air} &= ASC + \beta_p \cdot \frac{\Delta P}{100} + \beta_t \cdot \Delta T,\quad U_{rail}=0 \\
+        P_{air} &= \frac{e^{U_{air}}}{e^{U_{air}} + e^{U_{rail}}},\quad P_{rail}=1-P_{air}
+        \end{aligned}
         """
     )
     st.caption(f"当前结果：U_air={u_air:.4f}，P_air={p_air:.2%}，P_rail={p_rail:.2%}")
