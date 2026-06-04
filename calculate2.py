@@ -179,6 +179,27 @@ def render_asc_curve(beta_p, beta_t, base_price_delta, base_time_delta, observed
     st.altair_chart((line + point).properties(height=280), width="stretch")
 
 
+def render_share_process(asc, beta_p, beta_t, price_delta, time_delta, u_air, p_air, p_rail):
+    st.markdown("##### 分担率计算过程")
+    st.caption(
+        f"当前代入：ASC={asc:.6f}，beta_p={beta_p:.6f}，beta_t={beta_t:.6f}，"
+        f"Delta_P={price_delta:.1f} 元，Delta_T={time_delta:.1f} 小时"
+    )
+    st.latex(
+        rf"""
+        \begin{{align*}}
+        U_{{air}} &= ASC + \beta_p \cdot \frac{{\Delta P}}{{100}} + \beta_t \cdot \Delta T \\
+        &= {asc:.6f} + ({beta_p:.6f}) \cdot \frac{{{price_delta:.1f}}}{{100}} + ({beta_t:.6f}) \cdot ({time_delta:.1f}) \\
+        &= {u_air:.4f} \\
+        P_{{air}} &= \frac{{e^{{U_{{air}}}}}}{{e^{{U_{{air}}}} + e^{{U_{{rail}}}}}}
+        = \frac{{e^{{{u_air:.4f}}}}}{{e^{{{u_air:.4f}}} + 1}}
+        = {p_air:.2%} \\
+        P_{{rail}} &= 1 - P_{{air}} = {p_rail:.2%}
+        \end{{align*}}
+        """
+    )
+
+
 def render_calculator(uid):
     data = OD_DATA[uid]
     city1 = data["city1"]
@@ -314,6 +335,7 @@ def render_calculator(uid):
         r1, r2 = st.columns(2)
         r1.success(f"### 民航分担率 {fmt_pct(p_air)}")
         r2.success(f"### 高铁分担率 {fmt_pct(p_rail)}")
+        render_share_process(asc, beta_p, beta_t, price_delta, time_delta, u_air, p_air, p_rail)
 
         if mode == CALIBRATE_MODE:
             st.markdown("##### 校准影响")
