@@ -11,8 +11,8 @@ OD_DATA = {
         "city2": "上海",
         "income1": 66396,
         "income2": 91987,
-        "air_price": 796.0,
-        "rail_price": 527.5,
+        "air_price": 776.0,
+        "rail_price": 512.0,
         "air_time": 5.0,
         "rail_time": 7.0,
         "real_p_air": 0.37,
@@ -48,8 +48,8 @@ OD_DATA = {
         "city2": "贵阳",
         "income1": 91987,
         "income2": 47690,
-        "air_price": 946.0,
-        "rail_price": 803.0,
+        "air_price": 926.0,
+        "rail_price": 793.0,
         "air_time": 6.0,
         "rail_time": 10.0,
         "real_p_air": 0.93,
@@ -218,6 +218,9 @@ def render_calculator(uid):
 
     st.markdown("---")
     st.header("4. 计算结果")
+
+    if rp_enabled:
+        st.info(f"RP修正后 ASC = **{asc:.6f}**")
 
     col_u1, col_u2 = st.columns(2)
     col_u1.info(f"民航相对效用 U_air = **{u_air:.4f}**")
