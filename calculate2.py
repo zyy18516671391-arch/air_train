@@ -192,6 +192,348 @@ def render_share_formula(u_air, p_air, p_rail):
     st.caption(f"当前结果：U_air={u_air:.4f}，P_air={p_air:.2%}，P_rail={p_rail:.2%}")
 
 
+def make_scenario_row(
+    od_label,
+    model_name,
+    asc,
+    beta_p,
+    beta_t,
+    base_p_air,
+    scenario_type,
+    air_price,
+    rail_price,
+    air_time,
+    rail_time,
+    air_price_change_pct=0,
+    rail_price_change_pct=0,
+    rail_time_reduction_pct=0,
+):
+    scenario_air_price = air_price * (1 + air_price_change_pct / 100)
+    scenario_rail_price = rail_price * (1 + rail_price_change_pct / 100)
+    scenario_rail_time = rail_time * (1 - rail_time_reduction_pct / 100)
+    price_delta = scenario_air_price - scenario_rail_price
+    time_delta = air_time - scenario_rail_time
+    _, p_air, p_rail = share_from_asc(asc, beta_p, beta_t, price_delta, time_delta)
+
+    return {
+        "OD": od_label,
+        "模型版本": model_name,
+        "RP修正后ASC": asc,
+        "情景类型": scenario_type,
+        "民航票价变化率": air_price_change_pct,
+        "高铁票价变化率": rail_price_change_pct,
+        "高铁时间缩短率": rail_time_reduction_pct,
+        "民航票价": scenario_air_price,
+        "高铁票价": scenario_rail_price,
+        "民航时间": air_time,
+        "高铁时间": scenario_rail_time,
+        "票价差": price_delta,
+        "时间差": time_delta,
+        "民航分担率": p_air * 100,
+        "高铁分担率": p_rail * 100,
+        "民航分担率较基准变化": (p_air - base_p_air) * 100,
+    }
+
+
+def scenario_csv(df):
+    return df.to_csv(index=False).encode("utf-8-sig")
+
+
+def show_scenario_table(df, key):
+    st.dataframe(
+        df,
+        width="stretch",
+        hide_index=True,
+        column_config={
+            "RP修正后ASC": st.column_config.NumberColumn(format="%.6f"),
+            "民航票价变化率": st.column_config.NumberColumn(format="%+.0f%%"),
+            "高铁票价变化率": st.column_config.NumberColumn(format="%+.0f%%"),
+            "高铁时间缩短率": st.column_config.NumberColumn(format="%.0f%%"),
+            "民航票价": st.column_config.NumberColumn(format="%.1f"),
+            "高铁票价": st.column_config.NumberColumn(format="%.1f"),
+            "民航时间": st.column_config.NumberColumn(format="%.1f"),
+            "高铁时间": st.column_config.NumberColumn(format="%.1f"),
+            "票价差": st.column_config.NumberColumn(format="%.1f"),
+            "时间差": st.column_config.NumberColumn(format="%.1f"),
+            "民航分担率": st.column_config.NumberColumn(format="%.2f%%"),
+            "高铁分担率": st.column_config.NumberColumn(format="%.2f%%"),
+            "民航分担率较基准变化": st.column_config.NumberColumn(format="%+.2f pct"),
+        },
+    )
+    st.download_button(
+        "下载 CSV",
+        data=scenario_csv(df),
+        file_name=f"{key}.csv",
+        mime="text/csv",
+        key=f"download_{key}",
+    )
+
+
+def render_line_chart(df, x_field, title, color="#2563eb"):
+    base_df = df[df[x_field] == 0]
+    line = alt.Chart(df).mark_line(point=True, color=color, strokeWidth=3).encode(
+        x=alt.X(f"{x_field}:Q", title=x_field),
+        y=alt.Y("民航分担率:Q", title="民航分担率 (%)", scale=alt.Scale(zero=False)),
+        tooltip=[
+            alt.Tooltip(f"{x_field}:Q", format="+.0f"),
+            alt.Tooltip("民航分担率:Q", format=".2f"),
+            alt.Tooltip("民航分担率较基准变化:Q", format="+.2f"),
+        ],
+    )
+    point = alt.Chart(base_df).mark_point(color="#dc2626", size=120, filled=True).encode(
+        x=f"{x_field}:Q",
+        y="民航分担率:Q",
+        tooltip=[
+            alt.Tooltip(f"{x_field}:Q", format="+.0f"),
+            alt.Tooltip("民航分担率:Q", format=".2f"),
+        ],
+    )
+    st.altair_chart((line + point).properties(title=title, height=300), width="stretch")
+
+
+def build_price_sensitivity_df(
+    od_label,
+    model_name,
+    asc,
+    beta_p,
+    beta_t,
+    base_p_air,
+    air_price,
+    rail_price,
+    air_time,
+    rail_time,
+):
+    rates = [-30, -20, -10, 0, 10, 20, 30]
+    rows = []
+    for rate in rates:
+        rows.append(
+            make_scenario_row(
+                od_label,
+                model_name,
+                asc,
+                beta_p,
+                beta_t,
+                base_p_air,
+                "民航票价变化",
+                air_price,
+                rail_price,
+                air_time,
+                rail_time,
+                air_price_change_pct=rate,
+            )
+        )
+    for rate in rates:
+        rows.append(
+            make_scenario_row(
+                od_label,
+                model_name,
+                asc,
+                beta_p,
+                beta_t,
+                base_p_air,
+                "高铁票价变化",
+                air_price,
+                rail_price,
+                air_time,
+                rail_time,
+                rail_price_change_pct=rate,
+            )
+        )
+    return pd.DataFrame(rows)
+
+
+def build_speed_sensitivity_df(
+    od_label,
+    model_name,
+    asc,
+    beta_p,
+    beta_t,
+    base_p_air,
+    air_price,
+    rail_price,
+    air_time,
+    rail_time,
+):
+    rows = []
+    for rate in [0, 10, 20, 30]:
+        rows.append(
+            make_scenario_row(
+                od_label,
+                model_name,
+                asc,
+                beta_p,
+                beta_t,
+                base_p_air,
+                "高铁提速",
+                air_price,
+                rail_price,
+                air_time,
+                rail_time,
+                rail_time_reduction_pct=rate,
+            )
+        )
+    return pd.DataFrame(rows)
+
+
+def build_combo_sensitivity_df(
+    od_label,
+    model_name,
+    asc,
+    beta_p,
+    beta_t,
+    base_p_air,
+    air_price,
+    rail_price,
+    air_time,
+    rail_time,
+    air_price_change_pct,
+):
+    rows = []
+    for speed_rate in [0, 10, 20, 30]:
+        for rail_price_rate in [-20, -10, 0, 10, 20]:
+            rows.append(
+                make_scenario_row(
+                    od_label,
+                    model_name,
+                    asc,
+                    beta_p,
+                    beta_t,
+                    base_p_air,
+                    "高铁提速与票价组合",
+                    air_price,
+                    rail_price,
+                    air_time,
+                    rail_time,
+                    air_price_change_pct=air_price_change_pct,
+                    rail_price_change_pct=rail_price_rate,
+                    rail_time_reduction_pct=speed_rate,
+                )
+            )
+    return pd.DataFrame(rows)
+
+
+def render_sensitivity_analysis(
+    uid,
+    od_label,
+    model_name,
+    mode,
+    asc,
+    beta_p,
+    beta_t,
+    air_price,
+    rail_price,
+    air_time,
+    rail_time,
+    p_air,
+    p_rail,
+):
+    with st.container(border=True):
+        st.markdown("#### 5. 现实校准敏感性分析")
+        if mode != CALIBRATE_MODE:
+            st.info("敏感性分析需先启用现实校准。")
+            return
+
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("当前 OD", od_label)
+        c2.metric("模型版本", model_name)
+        c3.metric("RP修正后 ASC", f"{asc:.6f}")
+        c4.metric("基准民航分担率", fmt_pct(p_air))
+        st.caption(f"基准高铁分担率：{fmt_pct(p_rail)}")
+
+        price_tab, speed_tab, combo_tab = st.tabs(
+            ["票价敏感性", "高铁提速敏感性", "组合情景"]
+        )
+
+        with price_tab:
+            price_df = build_price_sensitivity_df(
+                od_label,
+                model_name,
+                asc,
+                beta_p,
+                beta_t,
+                p_air,
+                air_price,
+                rail_price,
+                air_time,
+                rail_time,
+            )
+            air_df = price_df[price_df["情景类型"] == "民航票价变化"]
+            rail_df = price_df[price_df["情景类型"] == "高铁票价变化"]
+            left, right = st.columns(2)
+            with left:
+                render_line_chart(air_df, "民航票价变化率", "民航票价变化 - 民航分担率")
+            with right:
+                render_line_chart(rail_df, "高铁票价变化率", "高铁票价变化 - 民航分担率")
+            show_scenario_table(price_df, f"{uid}_price_sensitivity")
+
+        with speed_tab:
+            speed_df = build_speed_sensitivity_df(
+                od_label,
+                model_name,
+                asc,
+                beta_p,
+                beta_t,
+                p_air,
+                air_price,
+                rail_price,
+                air_time,
+                rail_time,
+            )
+            render_line_chart(
+                speed_df,
+                "高铁时间缩短率",
+                "高铁时间缩短率 - 民航分担率",
+                color="#059669",
+            )
+            show_scenario_table(speed_df, f"{uid}_rail_speed_sensitivity")
+
+        with combo_tab:
+            air_price_change_pct = st.slider(
+                "民航票价变化率 (%)",
+                min_value=-50,
+                max_value=50,
+                value=0,
+                step=5,
+                key=f"combo_air_price_change_{uid}",
+            )
+            combo_df = build_combo_sensitivity_df(
+                od_label,
+                model_name,
+                asc,
+                beta_p,
+                beta_t,
+                p_air,
+                air_price,
+                rail_price,
+                air_time,
+                rail_time,
+                air_price_change_pct,
+            )
+            heatmap = alt.Chart(combo_df).mark_rect().encode(
+                x=alt.X("高铁票价变化率:O", title="高铁票价变化率 (%)"),
+                y=alt.Y("高铁时间缩短率:O", title="高铁时间缩短率 (%)"),
+                color=alt.Color(
+                    "民航分担率:Q",
+                    title="民航分担率 (%)",
+                    scale=alt.Scale(scheme="blues"),
+                ),
+                tooltip=[
+                    alt.Tooltip("高铁时间缩短率:Q", format=".0f"),
+                    alt.Tooltip("高铁票价变化率:Q", format="+.0f"),
+                    alt.Tooltip("民航票价变化率:Q", format="+.0f"),
+                    alt.Tooltip("民航分担率:Q", format=".2f"),
+                    alt.Tooltip("民航分担率较基准变化:Q", format="+.2f"),
+                ],
+            )
+            labels = alt.Chart(combo_df).mark_text(color="#111827", fontSize=12).encode(
+                x="高铁票价变化率:O",
+                y="高铁时间缩短率:O",
+                text=alt.Text("民航分担率:Q", format=".1f"),
+            )
+            st.altair_chart((heatmap + labels).properties(height=320), width="stretch")
+            show_scenario_table(combo_df, f"{uid}_combo_sensitivity")
+
+
 def render_calculator(uid):
     data = OD_DATA[uid]
     city1 = data["city1"]
@@ -340,6 +682,22 @@ def render_calculator(uid):
                 f"民航 {fmt_pct_delta(p_air - base_p_air)}  |  "
                 f"高铁 {fmt_pct_delta(p_rail - base_p_rail)}"
             )
+
+    render_sensitivity_analysis(
+        uid,
+        f"{city1}-{city2}",
+        model_name,
+        mode,
+        asc,
+        beta_p,
+        beta_t,
+        air_price,
+        rail_price,
+        air_time,
+        rail_time,
+        p_air,
+        p_rail,
+    )
 
     st.session_state[mode_tracker_key] = mode
 
