@@ -1,12 +1,13 @@
 from pathlib import Path
 
-import matplotlib.dates as mdates
 import matplotlib.pyplot as plt
 import pandas as pd
 
 
 SOURCE_FILE = Path("票价表.xlsx")
 OUTPUT_DIR = Path("output") / "票价波动图"
+ANALYSIS_FILE = OUTPUT_DIR / "票价波动规律分析.txt"
+WEEKDAYS = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"]
 OD_COLORS = {
     "长沙——上海": "#2563eb",
     "上海——贵阳": "#16a34a",
@@ -23,6 +24,16 @@ def configure_matplotlib():
     ]
     plt.rcParams["axes.unicode_minus"] = False
     plt.rcParams["figure.dpi"] = 120
+
+
+def weekday_label(date_value):
+    date_value = pd.to_datetime(date_value)
+    return WEEKDAYS[date_value.weekday()]
+
+
+def date_tick_label(date_value):
+    date_value = pd.to_datetime(date_value)
+    return f"{date_value:%m-%d}\n{weekday_label(date_value)}"
 
 
 def find_source_file():
@@ -61,7 +72,9 @@ def load_ticket_prices(path):
             rows.append(
                 {
                     "出发日期": departure_date,
+                    "出发周几": weekday_label(departure_date),
                     "购票日期": purchase_date,
+                    "购票周几": weekday_label(purchase_date),
                     "提前天数": advance_days,
                     "OD": row["OD"],
                     "方式": row["方式"],
@@ -71,6 +84,14 @@ def load_ticket_prices(path):
 
     long_df = pd.DataFrame(rows)
     return long_df[long_df["方式"] == "飞机"].copy()
+
+
+def clean_output_dir():
+    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    for path in OUTPUT_DIR.glob("*.png"):
+        path.unlink()
+    if ANALYSIS_FILE.exists():
+        ANALYSIS_FILE.unlink()
 
 
 def style_axis(ax):
@@ -83,13 +104,59 @@ def style_axis(ax):
     ax.tick_params(axis="both", colors="#4b5563")
 
 
-def plot_lines(data, x_col, title, xlabel, output_path):
-    fig, ax = plt.subplots(figsize=(10, 5.5), dpi=300)
+def set_date_ticks(ax, dates):
+    dates = [pd.to_datetime(value) for value in sorted(pd.unique(dates))]
+    ax.set_xticks(dates)
+    ax.set_xticklabels([date_tick_label(value) for value in dates], rotation=0)
 
-    for od, od_data in data.groupby("OD", sort=False):
-        od_data = od_data.sort_values(x_col)
+
+def plot_departure_date_lines(air_df):
+    count = 0
+    for departure_date, date_data in air_df.groupby("出发日期"):
+        departure_date = pd.to_datetime(departure_date)
+        date_text = departure_date.strftime("%Y-%m-%d")
+        weekday = weekday_label(departure_date)
+        output_path = OUTPUT_DIR / f"出发日_{date_text}_{weekday}_购票日期波动.png"
+
+        fig, ax = plt.subplots(figsize=(10, 5.5), dpi=300)
+        for od, od_data in date_data.groupby("OD", sort=False):
+            od_data = od_data.sort_values("购票日期")
+            ax.plot(
+                od_data["购票日期"],
+                od_data["票价"],
+                marker="o",
+                linewidth=2.4,
+                markersize=5,
+                color=OD_COLORS.get(od, None),
+                label=od,
+            )
+
+        ax.set_title(f"{date_text}（{weekday}）出发航班票价随购票日期变化", fontsize=16, fontweight="bold", pad=16)
+        ax.set_xlabel("购票日期", fontsize=12)
+        ax.set_ylabel("飞机票价（元）", fontsize=12)
+        ax.legend(frameon=False, loc="best", fontsize=11)
+        style_axis(ax)
+        set_date_ticks(ax, date_data["购票日期"])
+        fig.tight_layout()
+        fig.savefig(output_path, bbox_inches="tight")
+        plt.close(fig)
+        count += 1
+    return count
+
+
+def plot_departure_mean_line(air_df):
+    mean_df = (
+        air_df.groupby(["出发日期", "出发周几", "OD"], as_index=False)["票价"]
+        .mean()
+        .sort_values("出发日期")
+    )
+    output_path = OUTPUT_DIR / "各出发日_飞机票价均值变化.png"
+
+    fig, ax = plt.subplots(figsize=(10, 5.5), dpi=300)
+    for od, od_data in mean_df.groupby("OD", sort=False):
+        od_data = od_data.sort_values("出发日期")
         ax.plot(
-            od_data[x_col],
+            od_data["出发日期"],
             od_data["票价"],
             marker="o",
             linewidth=2.4,
@@ -98,62 +165,119 @@ def plot_lines(data, x_col, title, xlabel, output_path):
             label=od,
         )
 
-    ax.set_title(title, fontsize=16, fontweight="bold", pad=16)
-    ax.set_xlabel(xlabel, fontsize=12)
-    ax.set_ylabel("飞机票价（元）", fontsize=12)
+    ax.set_title("各出发日飞机票价均值变化", fontsize=16, fontweight="bold", pad=16)
+    ax.set_xlabel("出发日期", fontsize=12)
+    ax.set_ylabel("飞机票价均值（元）", fontsize=12)
     ax.legend(frameon=False, loc="best", fontsize=11)
     style_axis(ax)
-    ax.xaxis.set_major_formatter(mdates.DateFormatter("%m-%d"))
-    fig.autofmt_xdate(rotation=30, ha="right")
+    set_date_ticks(ax, mean_df["出发日期"])
     fig.tight_layout()
     fig.savefig(output_path, bbox_inches="tight")
     plt.close(fig)
+    return output_path
 
 
-def plot_by_departure_date(air_df):
-    count = 0
-    for departure_date, date_data in air_df.groupby("出发日期"):
-        date_text = departure_date.strftime("%Y-%m-%d")
-        output_path = OUTPUT_DIR / f"出发日_{date_text}_购票日期波动.png"
-        plot_lines(
-            date_data,
-            "购票日期",
-            f"{date_text} 出发航班票价随购票日期变化",
-            "购票日期",
-            output_path,
+def money(value):
+    return f"{value:.1f} 元"
+
+
+def write_analysis_text(air_df):
+    od_summary = air_df.groupby("OD")["票价"].agg(["mean", "min", "max", "std"]).reset_index()
+    daily_mean = (
+        air_df.groupby(["出发日期", "出发周几", "OD"], as_index=False)["票价"]
+        .mean()
+        .sort_values("出发日期")
+    )
+    advance_pivot = air_df.pivot_table(
+        index=["出发日期", "出发周几", "OD"],
+        columns="提前天数",
+        values="票价",
+        aggfunc="first",
+    ).reset_index()
+    advance_pivot["前1天较前10天变化"] = advance_pivot[1] - advance_pivot[10]
+
+    lines = [
+        "票价波动规律分析",
+        "",
+        "一、数据口径",
+        "本部分基于票价表.xlsx中的飞机票价数据展开分析。表中票价已包含机建燃油费，因此可视为旅客购买机票时面对的实际支付价格口径。数据覆盖长沙—上海、上海—贵阳两个OD对，出发日期为2026年6月1日至2026年6月7日，购票日期由“出发日期-提前天数”换算得到。",
+        "",
+        "二、总体波动特征",
+    ]
+
+    for _, row in od_summary.iterrows():
+        lines.append(
+            f"{row['OD']}航线飞机票价均值为{money(row['mean'])}，"
+            f"最低为{money(row['min'])}，最高为{money(row['max'])}，"
+            f"标准差为{money(row['std'])}。"
         )
-        count += 1
-    return count
 
+    higher_vol_od = od_summary.sort_values("std", ascending=False).iloc[0]
+    lines.extend(
+        [
+            f"从标准差看，{higher_vol_od['OD']}的航空票价波动更为显著，说明该OD上的航空价格动态调整程度更高。",
+            "",
+            "三、出发日期与周几特征",
+        ]
+    )
 
-def plot_by_purchase_date(air_df):
-    count = 0
-    for purchase_date, date_data in air_df.groupby("购票日期"):
-        date_text = purchase_date.strftime("%Y-%m-%d")
-        output_path = OUTPUT_DIR / f"购票日_{date_text}_不同出发日期票价.png"
-        plot_lines(
-            date_data,
-            "出发日期",
-            f"{date_text} 购票时不同出发日期航班票价变化",
-            "出发日期",
-            output_path,
+    for od, od_data in daily_mean.groupby("OD", sort=False):
+        high = od_data.loc[od_data["票价"].idxmax()]
+        low = od_data.loc[od_data["票价"].idxmin()]
+        lines.append(
+            f"{od}在{high['出发日期']:%Y-%m-%d}（{high['出发周几']}）出发时均价最高，"
+            f"为{money(high['票价'])}；在{low['出发日期']:%Y-%m-%d}（{low['出发周几']}）出发时均价最低，"
+            f"为{money(low['票价'])}。"
         )
-        count += 1
-    return count
+
+    lines.extend(
+        [
+            "从各出发日均价曲线看，周五及周末出发日期的价格抬升更值得关注，尤其是长沙—上海在临近周末出发时表现出明显高位，反映出休闲、探亲或周末出行需求可能推高航空票价。",
+            "",
+            "四、提前购票规律",
+        ]
+    )
+
+    for od, od_data in advance_pivot.groupby("OD", sort=False):
+        avg_change = od_data["前1天较前10天变化"].mean()
+        max_change = od_data.loc[od_data["前1天较前10天变化"].idxmax()]
+        lines.append(
+            f"{od}前1天购票价相对前10天平均变化{money(avg_change)}。"
+            f"其中最大涨幅出现在{max_change['出发日期']:%Y-%m-%d}（{max_change['出发周几']}）出发日，"
+            f"前1天较前10天上涨{money(max_change['前1天较前10天变化'])}。"
+        )
+
+    lines.extend(
+        [
+            "整体上，越临近出发日期，航空票价越容易出现明显上浮，尤其在前1天和前2天附近更为突出。这说明航空票价具有明显的动态定价特征，旅客实际面对的价格并非固定不变，而是受到购票时点和出发日期共同影响。",
+            "",
+            "五、OD差异与论文启示",
+            "长沙—上海航线票价波动幅度更大，说明该OD在价格层面的竞争和需求波动更明显；上海—贵阳航线整体票价水平较高，但部分日期波动相对平缓。由于高铁票价在原表中基本稳定，航空侧的动态票价波动与高铁侧的稳定票价形成对照。",
+            "因此，在论文后续票价敏感性分析中，可将民航票价变化作为重要情景变量；而对于高铁，由于票价调整空间较小，更适合结合高铁提速或旅行时间缩短情景进行分析。该结论能够支撑“航空动态定价明显，高铁票价稳定，空铁竞争需要同时考虑民航价格波动与高铁时间竞争力”的论述。",
+            "",
+            "六、可用于论文的表述",
+            "票价表明，航空票价随购票日期和出发日期呈现明显波动，而高铁票价相对稳定。航空票价在临近出发前通常出现上升，且周五及周末相关出发日期价格波动更为显著。这说明在空铁竞争中，民航并非以固定票价参与竞争，而是通过动态定价调整市场响应；高铁则更多体现为稳定价格和时间服务质量的竞争。因此，后续敏感性分析应重点考察民航票价变化及高铁提速对市场分担率的影响。",
+        ]
+    )
+
+    ANALYSIS_FILE.write_text("\n".join(lines), encoding="utf-8")
+    return ANALYSIS_FILE
 
 
 def main():
     configure_matplotlib()
     source = find_source_file()
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    clean_output_dir()
 
     air_df = load_ticket_prices(source)
-    departure_count = plot_by_departure_date(air_df)
-    purchase_count = plot_by_purchase_date(air_df)
+    departure_count = plot_departure_date_lines(air_df)
+    mean_path = plot_departure_mean_line(air_df)
+    analysis_path = write_analysis_text(air_df)
 
     print(f"数据源: {source}")
     print(f"出发日期波动图: {departure_count} 张")
-    print(f"购票日期对比图: {purchase_count} 张")
+    print(f"均值图: {mean_path}")
+    print(f"分析文本: {analysis_path}")
     print(f"输出目录: {OUTPUT_DIR}")
 
 
