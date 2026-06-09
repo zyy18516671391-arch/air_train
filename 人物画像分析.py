@@ -578,15 +578,17 @@ def save_sample_structure_plot(sample_df):
 
 def save_segment_distribution_plot(segment_df):
     ensure_plot_style()
-    fig, ax = plt.subplots(figsize=(9, 5))
+    fig, ax = plt.subplots(figsize=(9, 5.4))
     data = segment_df.copy()
-    ax.bar(data["Segment"], data["pct"] * 100, color="#59A14F")
+    values = data["pct"] * 100
+    ax.bar(data["Segment"], values, color="#59A14F")
     ax.set_title("五类人物画像占比")
     ax.set_ylabel("占比（%）")
     ax.tick_params(axis="x", rotation=20)
+    ax.set_ylim(0, max(values.max() * 1.22, 10))
     for i, row in enumerate(data.itertuples()):
         ax.text(i, row.pct * 100 + 1, f"{row.pct * 100:.1f}%\n(n={row.n})", ha="center", fontsize=8)
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0, 1, 0.96))
     path = OUTPUT_DIR / "五类画像占比图.png"
     fig.savefig(path, bbox_inches="tight")
     plt.close(fig)
@@ -598,14 +600,23 @@ def save_segment_od_plot(segment_df):
     fig, ax = plt.subplots(figsize=(10, 5.5))
     x = range(len(segment_df))
     width = 0.36
-    ax.bar([i - width / 2 for i in x], segment_df["air_share_cs_sh"] * 100, width, label="长沙-上海", color="#4C78A8")
-    ax.bar([i + width / 2 for i in x], segment_df["air_share_sh_gy"] * 100, width, label="上海-贵阳", color="#F58518")
+    cs_sh_values = segment_df["air_share_cs_sh"] * 100
+    sh_gy_values = segment_df["air_share_sh_gy"] * 100
+    cs_sh_positions = [i - width / 2 for i in x]
+    sh_gy_positions = [i + width / 2 for i in x]
+    ax.bar(cs_sh_positions, cs_sh_values, width, label="长沙-上海", color="#4C78A8")
+    ax.bar(sh_gy_positions, sh_gy_values, width, label="上海-贵阳", color="#F58518")
     ax.set_xticks(list(x))
     ax.set_xticklabels(segment_df["Segment"], rotation=20)
     ax.set_ylabel("飞机选择率（%）")
     ax.set_title("各画像在两个 OD 上的飞机选择率")
+    ax.set_ylim(0, 108)
     ax.legend()
-    fig.tight_layout()
+    for positions, values in [(cs_sh_positions, cs_sh_values), (sh_gy_positions, sh_gy_values)]:
+        for xpos, value in zip(positions, values):
+            y = value + 1.5 if value > 0 else 1.2
+            ax.text(xpos, y, f"{value:.1f}%", ha="center", va="bottom", fontsize=8)
+    fig.tight_layout(rect=(0, 0, 1, 0.96))
     path = OUTPUT_DIR / "画像OD飞机选择率对比图.png"
     fig.savefig(path, bbox_inches="tight")
     plt.close(fig)
