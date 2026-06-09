@@ -38,10 +38,12 @@ def date_tick_label(date_value):
 
 def load_ticket_prices(path):
     raw = pd.read_excel(path, sheet_name=0)
+    raw = raw[raw.iloc[:, 0].astype(str) != "所有日期均值"].copy()
     lead_columns = [column for column in raw.columns if str(column).startswith("前") and str(column).endswith("天")]
     lead_days = [int(str(column).removeprefix("前").removesuffix("天")) for column in lead_columns]
-    if "简单均价" not in raw.columns:
-        raise ValueError("票价表.xlsx 中缺少“简单均价”列")
+    mean_col = "简单均价" if "简单均价" in raw.columns else "均价" if "均价" in raw.columns else None
+    if mean_col is None:
+        raise ValueError("票价表.xlsx 中缺少“简单均价”或“均价”列")
 
     base = pd.DataFrame(
         {
@@ -57,7 +59,7 @@ def load_ticket_prices(path):
     for row_idx, row in base.iterrows():
         departure_date = pd.to_datetime(row["出发日期"])
         lead_prices = raw.loc[row_idx, lead_columns]
-        simple_mean = float(raw.loc[row_idx, "简单均价"])
+        simple_mean = float(raw.loc[row_idx, mean_col])
         summary_rows.append(
             {
                 "出发日期": departure_date,

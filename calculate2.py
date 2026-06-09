@@ -5,8 +5,9 @@ import pandas as pd
 import streamlit as st
 
 
-PREDICT_MODE = "纯预测"
-CALIBRATE_MODE = "现实校准"
+PREDICT_PHASE = "predict"
+CHOICE_PHASE = "choice"
+SENSITIVITY_PHASE = "sensitivity"
 
 OD_DATA = {
     "cs_sh": {
@@ -101,18 +102,74 @@ MODEL_OPTIONS = [
 st.set_page_config(layout="wide", page_title="空铁市场分担率计算系统")
 st.title("空铁市场分担率计算系统")
 st.caption("基于二元 Logit 模型，进行空铁分担率预测与现实市场份额校准。")
+st.markdown(
+    """
+    <style>
+    div[data-testid="stCheckbox"] label p {
+        font-size: 1.08rem;
+        font-weight: 600;
+        line-height: 1.35;
+    }
+    div[data-testid="stCheckbox"] label {
+        align-items: center;
+    }
+    div[data-testid="stCheckbox"] {
+        min-height: 3.2rem;
+        display: flex;
+        align-items: center;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+def _history_key(key):
+    return f"prev_{key}"
+
+
+def _current_key(key):
+    return f"current_{key}"
+
+
+def set_session_value(key, value):
+    current_value = st.session_state.get(key)
+    if current_value != value:
+        st.session_state[_history_key(key)] = current_value
+    st.session_state[key] = value
+    st.session_state[_current_key(key)] = value
 
 
 def reset_session_value(key, default_value):
-    st.session_state[key] = default_value
+    set_session_value(key, default_value)
+
+
+def rollback_session_value(key):
+    if _history_key(key) not in st.session_state:
+        return
+    current_value = st.session_state.get(key)
+    previous_value = st.session_state[_history_key(key)]
+    st.session_state[key] = previous_value
+    st.session_state[_history_key(key)] = current_value
+    st.session_state[_current_key(key)] = previous_value
+
+
+def remember_input_value(key, value):
+    current_key = _current_key(key)
+    if current_key not in st.session_state:
+        st.session_state[current_key] = value
+        return
+    if st.session_state[current_key] != value:
+        st.session_state[_history_key(key)] = st.session_state[current_key]
+        st.session_state[current_key] = value
 
 
 def input_with_reset(label, default_value, key, step=None, fmt=None):
-    """带独立重置按钮的数字输入框。"""
+    """带回退和复位按钮的数字输入框。"""
     if key not in st.session_state:
         st.session_state[key] = default_value
 
-    c1, c2 = st.columns([10, 1])
+    c1, c2, c3 = st.columns([8, 1, 1])
     with c1:
         kwargs = {"key": key}
         if step is not None:
@@ -120,7 +177,17 @@ def input_with_reset(label, default_value, key, step=None, fmt=None):
         if fmt is not None:
             kwargs["format"] = fmt
         value = st.number_input(label, **kwargs)
+        remember_input_value(key, value)
     with c2:
+        st.write("")
+        st.button(
+            "↶",
+            key=f"back_{key}",
+            help="回到前一步数值",
+            on_click=rollback_session_value,
+            args=(key,),
+        )
+    with c3:
         st.write("")
         st.button(
             "↺",
@@ -167,8 +234,62 @@ def sync_model_defaults(uid, model_name, model):
         return
 
     for param in ("const", "beta_p", "beta_t"):
-        st.session_state[f"{param}_{uid}"] = model[param]
+        set_session_value(f"{param}_{uid}", model[param])
     st.session_state[active_key] = model_name
+
+
+def phase_key(uid):
+    return f"calibration_phase_{uid}"
+
+
+def correction_flag_key(uid):
+    return f"show_correction_{uid}"
+
+
+def correction_widget_key(uid):
+    return f"show_correction_widget_{uid}"
+
+
+def applied_key(uid):
+    return f"calibration_applied_{uid}"
+
+
+def locked_snapshot_key(uid):
+    return f"locked_sensitivity_{uid}"
+
+
+def sync_correction_checkbox(uid):
+    st.session_state[correction_flag_key(uid)] = st.session_state.get(
+        correction_widget_key(uid), False
+    )
+    if st.session_state[correction_flag_key(uid)]:
+        st.session_state[phase_key(uid)] = PREDICT_PHASE
+
+
+def apply_calibration(uid, calibrated_value):
+    set_session_value(f"const_{uid}", calibrated_value)
+    st.session_state[phase_key(uid)] = CHOICE_PHASE
+    st.session_state[applied_key(uid)] = True
+    st.session_state[correction_flag_key(uid)] = False
+    st.session_state[correction_widget_key(uid)] = False
+
+
+def continue_prediction(uid):
+    st.session_state[phase_key(uid)] = PREDICT_PHASE
+    st.session_state[applied_key(uid)] = False
+    st.session_state[correction_flag_key(uid)] = False
+    st.session_state[correction_widget_key(uid)] = False
+
+
+def enter_sensitivity(uid, snapshot):
+    st.session_state[locked_snapshot_key(uid)] = snapshot
+    st.session_state[phase_key(uid)] = SENSITIVITY_PHASE
+    st.session_state[correction_flag_key(uid)] = False
+    st.session_state[correction_widget_key(uid)] = False
+
+
+def exit_sensitivity(uid):
+    st.session_state[phase_key(uid)] = CHOICE_PHASE
 
 
 def model_name_from_label(label):
@@ -325,7 +446,6 @@ def render_sensitivity_analysis(
     uid,
     od_label,
     model_label,
-    mode,
     asc,
     beta_p,
     beta_t,
@@ -337,15 +457,13 @@ def render_sensitivity_analysis(
     p_rail,
 ):
     with st.container(border=True):
-        st.markdown("#### 5. 现实校准敏感性分析")
-        if mode != CALIBRATE_MODE:
-            st.info("敏感性分析需先启用现实校准。")
-            return
+        st.markdown("#### 敏感性分析")
+        st.caption("参数已锁定，围绕一键应用后的基准展开。")
 
         top1, top2, top3, top4 = st.columns(4)
         top1.metric("当前 OD", od_label)
         top2.metric("模型版本", model_label)
-        top3.metric("RP修正后 ASC", f"{asc:.6f}")
+        top3.metric("锁定 ASC", f"{asc:.6f}")
         top4.metric("基准民航分担率", fmt_pct(p_air))
 
         select_col, control_col = st.columns([0.8, 1.2])
@@ -447,26 +565,91 @@ def render_sensitivity_analysis(
         )
 
 
+def render_locked_sensitivity(uid, snapshot):
+    st.subheader(f"{snapshot['od_label']} - 敏感性分析")
+    with st.container(border=True):
+        top_left, top_right = st.columns([3, 1])
+        with top_left:
+            st.markdown("#### 锁定基准")
+            st.caption("参数已锁定，围绕一键应用后的基准展开。")
+        with top_right:
+            st.button(
+                "退出敏感性分析",
+                key=f"exit_sensitivity_{uid}",
+                on_click=exit_sensitivity,
+                args=(uid,),
+                use_container_width=True,
+            )
+
+        metric_cols = st.columns(4)
+        metric_cols[0].metric("模型版本", snapshot["model_label"])
+        metric_cols[1].metric("锁定 ASC", f"{snapshot['asc']:.6f}")
+        metric_cols[2].metric("民航票价", f"{snapshot['air_price']:.0f} 元")
+        metric_cols[3].metric("高铁票价", f"{snapshot['rail_price']:.0f} 元")
+
+        time_cols = st.columns(4)
+        time_cols[0].metric("民航时间", f"{snapshot['air_time']:.1f} 小时")
+        time_cols[1].metric("高铁时间", f"{snapshot['rail_time']:.1f} 小时")
+        time_cols[2].metric("基准民航分担率", fmt_pct(snapshot["p_air"]))
+        time_cols[3].metric("基准高铁分担率", fmt_pct(snapshot["p_rail"]))
+
+    render_sensitivity_analysis(
+        uid,
+        snapshot["od_label"],
+        snapshot["model_label"],
+        snapshot["asc"],
+        snapshot["beta_p"],
+        snapshot["beta_t"],
+        snapshot["air_price"],
+        snapshot["rail_price"],
+        snapshot["air_time"],
+        snapshot["rail_time"],
+        snapshot["p_air"],
+        snapshot["p_rail"],
+    )
+
+
 def render_calculator(uid):
     data = OD_DATA[uid]
     city1 = data["city1"]
     city2 = data["city2"]
+    od_label = f"{city1}-{city2}"
+
+    if phase_key(uid) not in st.session_state:
+        st.session_state[phase_key(uid)] = PREDICT_PHASE
+    if correction_flag_key(uid) not in st.session_state:
+        st.session_state[correction_flag_key(uid)] = False
+    if correction_widget_key(uid) not in st.session_state:
+        st.session_state[correction_widget_key(uid)] = False
+
+    if st.session_state.get(phase_key(uid)) == SENSITIVITY_PHASE:
+        snapshot = st.session_state.get(locked_snapshot_key(uid))
+        if snapshot:
+            render_locked_sensitivity(uid, snapshot)
+            return
+        st.session_state[phase_key(uid)] = PREDICT_PHASE
 
     st.subheader(f"{city1} - {city2}")
-    mode_tracker_key = f"last_mode_{uid}"
-    previous_mode = st.session_state.get(mode_tracker_key, PREDICT_MODE)
 
     with st.container(border=True):
-        top_left, top_right = st.columns([1.1, 1])
+        top_left, top_right = st.columns([1, 1])
         with top_left:
-            mode = st.radio(
-                "使用模式",
-                [PREDICT_MODE, CALIBRATE_MODE],
-                index=0,
-                key=f"mode_{uid}",
-                horizontal=True,
-                help="纯预测直接使用回归 ASC；现实校准根据真实市场份额修正 ASC。",
-            )
+            correction_col, correction_help_col = st.columns([8, 1])
+            with correction_col:
+                st.write("")
+                st.checkbox(
+                    "现实修正",
+                    key=correction_widget_key(uid),
+                    on_change=sync_correction_checkbox,
+                    args=(uid,),
+                )
+            with correction_help_col:
+                st.write("")
+                st.button(
+                    "?",
+                    key=f"correction_help_{uid}",
+                    help="根据现实民航份额预览并应用修正后的 ASC。",
+                )
         with top_right:
             model_labels = [option["label"] for option in MODEL_OPTIONS]
             model_key = f"model_{uid}"
@@ -524,57 +707,76 @@ def render_calculator(uid):
 
     price_delta = air_price - rail_price
     time_delta = air_time - rail_time
-    base_u_air, base_p_air, base_p_rail = share_from_asc(
+    u_air, p_air, p_rail = share_from_asc(
         const_input, beta_p, beta_t, price_delta, time_delta
+    )
+
+    show_correction = (
+        st.session_state.get(correction_flag_key(uid), False)
+        and st.session_state.get(phase_key(uid)) != CHOICE_PHASE
     )
     default_observed_share_pct = rounded_share_pct(data["real_p_air"])
 
-    asc = const_input
-    observed_share_pct = None
-    if mode == CALIBRATE_MODE:
+    if show_correction:
         slider_key = f"observed_share_{uid}"
-        if previous_mode != CALIBRATE_MODE or slider_key not in st.session_state:
+        if slider_key not in st.session_state:
             st.session_state[slider_key] = default_observed_share_pct
 
         cal_left, cal_right = st.columns([1, 1.35])
         with cal_left:
             with st.container(border=True):
                 st.markdown("#### 现实份额校准")
-                slider_col, reset_col = st.columns([5, 1])
-                with reset_col:
-                    st.write("")
-                    if st.button(
-                        "复位",
-                        key=f"rst_observed_share_{uid}",
-                        help=f"恢复到默认现实份额：{default_observed_share_pct}%",
-                        on_click=reset_session_value,
-                        args=(slider_key, default_observed_share_pct),
-                    ):
-                        pass
+                slider_col, back_col, reset_col = st.columns([5, 1, 1])
                 with slider_col:
                     observed_share_pct = st.slider(
-                        "基准观测民航份额 (%)",
+                        "现实民航份额 (%)",
                         min_value=1,
                         max_value=99,
                         step=1,
                         key=slider_key,
-                        help="用于 RP 修正常数项 ASC。",
+                        help="用于修正常数项 ASC。",
                     )
-                st.caption(f"复位值来自默认现实民航份额：{default_observed_share_pct}%")
+                    remember_input_value(slider_key, observed_share_pct)
+                with back_col:
+                    st.write("")
+                    st.button(
+                        "↶",
+                        key=f"back_observed_share_{uid}",
+                        help="回到前一步数值",
+                        on_click=rollback_session_value,
+                        args=(slider_key,),
+                    )
+                with reset_col:
+                    st.write("")
+                    st.button(
+                        "↺",
+                        key=f"rst_observed_share_{uid}",
+                        help=f"恢复默认值: {default_observed_share_pct}%",
+                        on_click=reset_session_value,
+                        args=(slider_key, default_observed_share_pct),
+                    )
+
                 observed_share = observed_share_pct / 100
-                asc = calibrated_asc(
+                calibrated_value = calibrated_asc(
                     observed_share, beta_p, beta_t, price_delta, time_delta
                 )
-                st.metric("校准后 ASC", f"{asc:.6f}")
-                st.caption(f"当前现实民航份额：{observed_share_pct}%")
+                metric_col, apply_col = st.columns([2.2, 1])
+                with metric_col:
+                    st.metric("校准后 ASC", f"{calibrated_value:.6f}")
+                    st.caption(f"当前现实民航份额：{observed_share_pct}%")
+                with apply_col:
+                    st.write("")
+                    st.button(
+                        "一键应用",
+                        key=f"apply_calibration_{uid}",
+                        on_click=apply_calibration,
+                        args=(uid, calibrated_value),
+                        use_container_width=True,
+                    )
         with cal_right:
             with st.expander("查看 ASC 随真实份额变化曲线"):
                 st.markdown("#### ASC 随真实份额变化")
-                render_asc_curve(
-                    beta_p, beta_t, price_delta, time_delta, observed_share_pct
-                )
-
-    u_air, p_air, p_rail = share_from_asc(asc, beta_p, beta_t, price_delta, time_delta)
+                render_asc_curve(beta_p, beta_t, price_delta, time_delta, observed_share_pct)
 
     with st.container(border=True):
         st.markdown("#### 计算结果")
@@ -585,35 +787,40 @@ def render_calculator(uid):
         with st.expander("查看模型计算细节"):
             render_share_formula(u_air, p_air, p_rail)
 
-        if mode == CALIBRATE_MODE:
-            st.markdown("##### 校准影响")
-            before_col, change_col = st.columns(2)
-            before_col.info(
-                f"**修正前**\n\n民航 {fmt_pct(base_p_air)}  |  高铁 {fmt_pct(base_p_rail)}"
-            )
-            change_col.warning(
-                "**变化幅度**\n\n"
-                f"民航 {fmt_pct_delta(p_air - base_p_air)}  |  "
-                f"高铁 {fmt_pct_delta(p_rail - base_p_rail)}"
-            )
-
-    render_sensitivity_analysis(
-        uid,
-        f"{city1}-{city2}",
-        model_label,
-        mode,
-        asc,
-        beta_p,
-        beta_t,
-        air_price,
-        rail_price,
-        air_time,
-        rail_time,
-        p_air,
-        p_rail,
-    )
-
-    st.session_state[mode_tracker_key] = mode
+    if st.session_state.get(phase_key(uid)) == CHOICE_PHASE:
+        snapshot = {
+            "od_label": od_label,
+            "model_label": model_label,
+            "asc": const_input,
+            "beta_p": beta_p,
+            "beta_t": beta_t,
+            "air_price": air_price,
+            "rail_price": rail_price,
+            "air_time": air_time,
+            "rail_time": rail_time,
+            "p_air": p_air,
+            "p_rail": p_rail,
+        }
+        with st.container(border=True):
+            st.markdown("#### 下一步")
+            st.caption("已应用现实修正。可继续预测，或锁定当前参数进入敏感性分析。")
+            choice_left, choice_right = st.columns(2)
+            with choice_left:
+                st.button(
+                    "继续预测",
+                    key=f"continue_prediction_{uid}",
+                    on_click=continue_prediction,
+                    args=(uid,),
+                    use_container_width=True,
+                )
+            with choice_right:
+                st.button(
+                    "敏感性分析",
+                    key=f"enter_sensitivity_{uid}",
+                    on_click=enter_sensitivity,
+                    args=(uid, snapshot),
+                    use_container_width=True,
+                )
 
 
 tab1, tab2 = st.tabs(["长沙 - 上海", "上海 - 贵阳"])
