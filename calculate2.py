@@ -74,6 +74,77 @@ OD_DATA = {
 }
 
 
+MODEL_OPTIONS = [
+    {
+        "label": "默认",
+        "model_name": "总体模型（剔除）",
+        "scope": "两条 OD 合并样本",
+        "filter": "剔除异常受访者",
+        "usage": "论文主模型，正式预测优先使用。",
+    },
+    {
+        "label": "备用1",
+        "model_name": "总体模型（不剔除）",
+        "scope": "两条 OD 合并样本",
+        "filter": "保留全部受访者",
+        "usage": "用于检查剔除处理对总体模型的影响。",
+    },
+    {
+        "label": "备用2",
+        "model_name": "分 OD 模型（剔除）",
+        "scope": "当前 OD 单独样本",
+        "filter": "剔除异常受访者",
+        "usage": "用于观察不同 OD 的异质性，不作为主预测模型。",
+    },
+    {
+        "label": "备用3",
+        "model_name": "分 OD 模型（不剔除）",
+        "scope": "当前 OD 单独样本",
+        "filter": "保留全部受访者",
+        "usage": "用于对照分 OD 剔除口径的稳健性。",
+    },
+]
+
+MODEL_STATS = {
+    "overall_no_drop": {
+        "vot": 87.703129,
+        "pseudo_r2": 0.177779,
+        "model_obs": 2160,
+        "model_users": 135,
+    },
+    "overall_drop": {
+        "vot": 84.306809,
+        "pseudo_r2": 0.335497,
+        "model_obs": 1568,
+        "model_users": 98,
+    },
+    "cs_sh_no_drop": {
+        "vot": 117.830945,
+        "pseudo_r2": 0.152047,
+        "model_obs": 1080,
+        "model_users": 135,
+    },
+    "cs_sh_drop": {
+        "vot": 109.484298,
+        "pseudo_r2": 0.269060,
+        "model_obs": 808,
+        "model_users": 101,
+    },
+    "sh_gy_no_drop": {
+        "vot": 53.923707,
+        "pseudo_r2": 0.062174,
+        "model_obs": 1080,
+        "model_users": 135,
+    },
+    "sh_gy_drop": {
+        "vot": 51.280559,
+        "pseudo_r2": 0.202438,
+        "model_obs": 920,
+        "model_users": 115,
+    },
+}
+
+
 st.set_page_config(layout="wide", page_title="空铁市场分担率计算系统")
 st.title("空铁市场分担率计算系统")
 st.caption("基于二元 Logit 模型，进行空铁分担率预测与现实市场份额校准。")
@@ -145,6 +216,62 @@ def sync_model_defaults(uid, model_name, model):
     for param in ("const", "beta_p", "beta_t"):
         st.session_state[f"{param}_{uid}"] = model[param]
     st.session_state[active_key] = model_name
+
+
+def model_name_from_label(label):
+    for option in MODEL_OPTIONS:
+        if option["label"] == label:
+            return option["model_name"]
+    return MODEL_OPTIONS[0]["model_name"]
+
+
+def model_stats_key(uid, model_name):
+    if model_name == "总体模型（不剔除）":
+        return "overall_no_drop"
+    if model_name == "总体模型（剔除）":
+        return "overall_drop"
+    if model_name == "分 OD 模型（不剔除）":
+        return f"{uid}_no_drop"
+    return f"{uid}_drop"
+
+
+def get_model_stats(uid, model_name):
+    return MODEL_STATS[model_stats_key(uid, model_name)]
+
+
+def render_model_explanation(uid, data, selected_label, selected_model_name, selected_model):
+    rows = []
+    for option in MODEL_OPTIONS:
+        model_name = option["model_name"]
+        model = data["models"][model_name]
+        stats = get_model_stats(uid, model_name)
+        rows.append(
+            {
+                "显示名称": option["label"],
+                "原始模型": model_name,
+                "样本范围": option["scope"],
+                "处理口径": option["filter"],
+                "论文用途": option["usage"],
+                "ASC": f"{model['const']:.6f}",
+                "beta_p": f"{model['beta_p']:.6f}",
+                "beta_t": f"{model['beta_t']:.6f}",
+                "VOT": f"{stats['vot']:.2f}",
+                "Pseudo R²": f"{stats['pseudo_r2']:.3f}",
+                "样本量": f"{stats['model_obs']} 条观测 / {stats['model_users']} 人",
+            }
+        )
+
+    selected_stats = get_model_stats(uid, selected_model_name)
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+    st.caption(
+        f"当前选择：{selected_label} = {selected_model_name}；"
+        f"ASC={selected_model['const']:.6f}，"
+        f"beta_p={selected_model['beta_p']:.6f}，"
+        f"beta_t={selected_model['beta_t']:.6f}，"
+        f"VOT={selected_stats['vot']:.2f} 元/小时，"
+        f"Pseudo R²={selected_stats['pseudo_r2']:.3f}，"
+        f"样本量={selected_stats['model_obs']} 条观测 / {selected_stats['model_users']} 人。"
+    )
 
 
 def fmt_pct(value):
@@ -286,7 +413,7 @@ def render_share_compare_chart(base_p_air, base_p_rail, scenario_p_air, scenario
 def render_sensitivity_analysis(
     uid,
     od_label,
-    model_name,
+    model_label,
     mode,
     asc,
     beta_p,
@@ -306,7 +433,7 @@ def render_sensitivity_analysis(
 
         top1, top2, top3, top4 = st.columns(4)
         top1.metric("当前 OD", od_label)
-        top2.metric("模型版本", model_name)
+        top2.metric("模型版本", model_label)
         top3.metric("RP修正后 ASC", f"{asc:.6f}")
         top4.metric("基准民航分担率", fmt_pct(p_air))
 
@@ -430,14 +557,21 @@ def render_calculator(uid):
                 help="纯预测直接使用回归 ASC；现实校准根据真实市场份额修正 ASC。",
             )
         with top_right:
-            model_name = st.selectbox(
-                "回归参数版本",
-                list(data["models"].keys()),
-                index=1,
-                key=f"model_{uid}",
+            model_labels = [option["label"] for option in MODEL_OPTIONS]
+            model_key = f"model_{uid}"
+            if st.session_state.get(model_key) not in model_labels:
+                st.session_state[model_key] = MODEL_OPTIONS[0]["label"]
+            model_label = st.selectbox(
+                "模型版本",
+                model_labels,
+                index=0,
+                key=model_key,
             )
+            model_name = model_name_from_label(model_label)
             model = data["models"][model_name]
-            sync_model_defaults(uid, model_name, model)
+            sync_model_defaults(uid, model_label, model)
+            with st.expander("查看模型说明"):
+                render_model_explanation(uid, data, model_label, model_name, model)
 
     with st.container(border=True):
         st.markdown("#### 参数与出行条件")
@@ -548,7 +682,7 @@ def render_calculator(uid):
     render_sensitivity_analysis(
         uid,
         f"{city1}-{city2}",
-        model_name,
+        model_label,
         mode,
         asc,
         beta_p,
