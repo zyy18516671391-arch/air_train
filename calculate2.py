@@ -118,6 +118,9 @@ st.markdown(
         display: flex;
         align-items: center;
     }
+    div[data-testid="stHorizontalBlock"] > div[data-testid="column"] div[data-testid="stVerticalBlockBorderWrapper"] {
+        height: 100%;
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -774,8 +777,15 @@ def render_calculator(uid):
                         use_container_width=True,
                     )
         with cal_right:
-            with st.expander("查看 ASC 随真实份额变化曲线"):
+            with st.container(border=True):
                 st.markdown("#### ASC 随真实份额变化")
+                st.latex(
+                    r"""
+                    ASC^*=\ln\left(\frac{P_{air}}{1-P_{air}}\right)
+                    -\beta_p\cdot\frac{\Delta P}{100}
+                    -\beta_t\cdot\Delta T
+                    """
+                )
                 render_asc_curve(beta_p, beta_t, price_delta, time_delta, observed_share_pct)
 
     with st.container(border=True):
