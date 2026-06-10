@@ -730,7 +730,7 @@ def render_calculator(uid):
 
         cal_left, cal_right = st.columns([1, 1.35])
         with cal_left:
-            with st.container(border=True):
+            with st.container(border=True, height=560):
                 st.markdown("#### 现实份额校准")
                 slider_col, back_col, reset_col = st.columns([5, 1, 1])
                 with slider_col:
@@ -788,7 +788,7 @@ def render_calculator(uid):
                     """
                 )
         with cal_right:
-            with st.container(border=True):
+            with st.container(border=True, height=560):
                 st.markdown("#### ASC 随真实份额变化")
                 render_asc_curve(beta_p, beta_t, price_delta, time_delta, observed_share_pct)
 
