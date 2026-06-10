@@ -121,6 +121,9 @@ st.markdown(
     div[data-testid="stHorizontalBlock"] > div[data-testid="column"] div[data-testid="stVerticalBlockBorderWrapper"] {
         height: 100%;
     }
+    div[data-testid="stHorizontalBlock"] > div[data-testid="column"] div[data-testid="stVerticalBlockBorderWrapper"] > div {
+        height: 100%;
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -776,9 +779,7 @@ def render_calculator(uid):
                         args=(uid, calibrated_value),
                         use_container_width=True,
                     )
-        with cal_right:
-            with st.container(border=True):
-                st.markdown("#### ASC 随真实份额变化")
+                st.markdown("##### 校准 ASC 公式")
                 st.latex(
                     r"""
                     ASC^*=\ln\left(\frac{P_{air}}{1-P_{air}}\right)
@@ -786,6 +787,9 @@ def render_calculator(uid):
                     -\beta_t\cdot\Delta T
                     """
                 )
+        with cal_right:
+            with st.container(border=True):
+                st.markdown("#### ASC 随真实份额变化")
                 render_asc_curve(beta_p, beta_t, price_delta, time_delta, observed_share_pct)
 
     with st.container(border=True):
