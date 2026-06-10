@@ -728,69 +728,69 @@ def render_calculator(uid):
         if slider_key not in st.session_state:
             st.session_state[slider_key] = default_observed_share_pct
 
-        cal_left, cal_right = st.columns([1, 1.35])
+        cal_left, cal_right = st.columns(
+            [1, 1.35], gap="medium", vertical_alignment="top", border=True
+        )
         with cal_left:
-            with st.container(border=True, height=560):
-                st.markdown("#### 现实份额校准")
-                slider_col, back_col, reset_col = st.columns([5, 1, 1])
-                with slider_col:
-                    observed_share_pct = st.slider(
-                        "现实民航份额 (%)",
-                        min_value=1,
-                        max_value=99,
-                        step=1,
-                        key=slider_key,
-                        help="用于修正常数项 ASC。",
-                    )
-                    remember_input_value(slider_key, observed_share_pct)
-                with back_col:
-                    st.write("")
-                    st.button(
-                        "↶",
-                        key=f"back_observed_share_{uid}",
-                        help="回到前一步数值",
-                        on_click=rollback_session_value,
-                        args=(slider_key,),
-                    )
-                with reset_col:
-                    st.write("")
-                    st.button(
-                        "↺",
-                        key=f"rst_observed_share_{uid}",
-                        help=f"恢复默认值: {default_observed_share_pct}%",
-                        on_click=reset_session_value,
-                        args=(slider_key, default_observed_share_pct),
-                    )
+            st.markdown("#### 现实份额校准")
+            slider_col, back_col, reset_col = st.columns([5, 1, 1])
+            with slider_col:
+                observed_share_pct = st.slider(
+                    "现实民航份额 (%)",
+                    min_value=1,
+                    max_value=99,
+                    step=1,
+                    key=slider_key,
+                    help="用于修正常数项 ASC。",
+                )
+                remember_input_value(slider_key, observed_share_pct)
+            with back_col:
+                st.write("")
+                st.button(
+                    "↶",
+                    key=f"back_observed_share_{uid}",
+                    help="回到前一步数值",
+                    on_click=rollback_session_value,
+                    args=(slider_key,),
+                )
+            with reset_col:
+                st.write("")
+                st.button(
+                    "↺",
+                    key=f"rst_observed_share_{uid}",
+                    help=f"恢复默认值: {default_observed_share_pct}%",
+                    on_click=reset_session_value,
+                    args=(slider_key, default_observed_share_pct),
+                )
 
-                observed_share = observed_share_pct / 100
-                calibrated_value = calibrated_asc(
-                    observed_share, beta_p, beta_t, price_delta, time_delta
+            observed_share = observed_share_pct / 100
+            calibrated_value = calibrated_asc(
+                observed_share, beta_p, beta_t, price_delta, time_delta
+            )
+            metric_col, apply_col = st.columns([2.2, 1])
+            with metric_col:
+                st.metric("校准后 ASC", f"{calibrated_value:.6f}")
+                st.caption(f"当前现实民航份额：{observed_share_pct}%")
+            with apply_col:
+                st.write("")
+                st.button(
+                    "一键应用",
+                    key=f"apply_calibration_{uid}",
+                    on_click=apply_calibration,
+                    args=(uid, calibrated_value),
+                    use_container_width=True,
                 )
-                metric_col, apply_col = st.columns([2.2, 1])
-                with metric_col:
-                    st.metric("校准后 ASC", f"{calibrated_value:.6f}")
-                    st.caption(f"当前现实民航份额：{observed_share_pct}%")
-                with apply_col:
-                    st.write("")
-                    st.button(
-                        "一键应用",
-                        key=f"apply_calibration_{uid}",
-                        on_click=apply_calibration,
-                        args=(uid, calibrated_value),
-                        use_container_width=True,
-                    )
-                st.markdown("##### 校准 ASC 公式")
-                st.latex(
-                    r"""
-                    ASC^*=\ln\left(\frac{P_{air}}{1-P_{air}}\right)
-                    -\beta_p\cdot\frac{\Delta P}{100}
-                    -\beta_t\cdot\Delta T
-                    """
-                )
+            st.markdown("##### 校准 ASC 公式")
+            st.latex(
+                r"""
+                ASC^*=\ln\left(\frac{P_{air}}{1-P_{air}}\right)
+                -\beta_p\cdot\frac{\Delta P}{100}
+                -\beta_t\cdot\Delta T
+                """
+            )
         with cal_right:
-            with st.container(border=True, height=560):
-                st.markdown("#### ASC 随真实份额变化")
-                render_asc_curve(beta_p, beta_t, price_delta, time_delta, observed_share_pct)
+            st.markdown("#### ASC 随真实份额变化")
+            render_asc_curve(beta_p, beta_t, price_delta, time_delta, observed_share_pct)
 
     with st.container(border=True):
         st.markdown("#### 计算结果")
