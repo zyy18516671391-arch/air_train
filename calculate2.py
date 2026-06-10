@@ -354,7 +354,7 @@ def render_asc_curve(beta_p, beta_t, base_price_delta, base_time_delta, observed
         tooltip=["真实民航份额 (%):Q", alt.Tooltip("校准后 ASC:Q", format=".6f")],
     )
 
-    st.altair_chart((line + point).properties(height=280), width="stretch")
+    st.altair_chart((line + point).properties(height=380), width="stretch")
 
 
 def render_share_formula(u_air, p_air, p_rail):
