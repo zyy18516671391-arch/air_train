@@ -514,6 +514,70 @@ def plot_combo_heatmaps(combo_df):
     return paths
 
 
+def plot_single_factor_summary(air_df, rail_df, speed_df):
+    panels = [
+        (air_df, "民航票价变化率", "民航票价变化"),
+        (rail_df, "高铁票价变化率", "高铁票价变化"),
+        (speed_df, "高铁时间缩短率", "高铁时间缩短"),
+    ]
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4.8), dpi=300, sharey=True)
+    for ax, (frame, x_label, title) in zip(axes, panels):
+        for od, od_data in frame.groupby("OD", sort=False):
+            od_data = od_data.sort_values("变量取值")
+            ax.plot(
+                od_data["变量取值"],
+                od_data["情景民航份额"] * 100,
+                marker="o",
+                linewidth=2,
+                markersize=3.5,
+                color=OD_COLORS.get(od),
+                label=od,
+            )
+        ax.set_title(title, fontweight="bold")
+        ax.set_xlabel(f"{x_label}（%）")
+        ax.grid(True, color="#e5e7eb", linewidth=0.7)
+        ax.axvline(0, color="#9ca3af", linewidth=0.8, linestyle="--")
+    axes[0].set_ylabel("民航份额（%）")
+    handles, labels = axes[-1].get_legend_handles_labels()
+    fig.legend(handles, labels, frameon=False, loc="upper center", ncol=2, bbox_to_anchor=(0.5, 0.92))
+    fig.suptitle("三类单因素敏感性结果", fontsize=16, fontweight="bold", y=0.99)
+    fig.tight_layout(rect=[0, 0, 1, 0.84])
+    path = FIGURE_DIR / "三类单因素敏感性汇总.png"
+    fig.savefig(path, bbox_inches="tight")
+    plt.close(fig)
+    return path
+
+
+def plot_combo_summary(combo_df):
+    fig, axes = plt.subplots(1, 2, figsize=(13, 5.2), dpi=300, sharex=True, sharey=True)
+    image = None
+    for ax, od in zip(axes, OD_ORDER):
+        od_data = combo_df[combo_df["OD"] == od]
+        pivot = od_data.pivot_table(
+            index="高铁时间缩短率",
+            columns="民航票价变化率",
+            values="情景民航份额",
+            aggfunc="first",
+        ).sort_index(ascending=True)
+        image = ax.imshow(pivot.values * 100, aspect="auto", origin="lower", cmap="YlGnBu", vmin=0, vmax=100)
+        ax.set_xticks(range(0, len(pivot.columns), 2))
+        ax.set_xticklabels([f"{value:g}" for value in pivot.columns[::2]], rotation=45)
+        ax.set_yticks(range(0, len(pivot.index), 2))
+        ax.set_yticklabels([f"{value:g}" for value in pivot.index[::2]])
+        ax.set_title(od, fontweight="bold")
+        ax.set_xlabel("民航票价变化率（%）")
+    axes[0].set_ylabel("高铁时间缩短率（%）")
+    cax = fig.add_axes([0.91, 0.20, 0.018, 0.58])
+    cbar = fig.colorbar(image, cax=cax)
+    cbar.set_label("民航份额（%）")
+    fig.suptitle("民航票价变化与高铁提速组合情景", fontsize=16, fontweight="bold")
+    fig.subplots_adjust(left=0.08, right=0.88, bottom=0.18, top=0.84, wspace=0.14)
+    path = FIGURE_DIR / "两OD组合情景热力图汇总.png"
+    fig.savefig(path, bbox_inches="tight")
+    plt.close(fig)
+    return path
+
+
 def write_figures(validation_df, air_df, rail_df, speed_df, combo_df):
     FIGURE_DIR.mkdir(parents=True, exist_ok=True)
     for path in FIGURE_DIR.glob("*.png"):
@@ -543,6 +607,8 @@ def write_figures(validation_df, air_df, rail_df, speed_df, combo_df):
         ),
     ]
     paths.extend(plot_combo_heatmaps(combo_df))
+    paths.append(plot_single_factor_summary(air_df, rail_df, speed_df))
+    paths.append(plot_combo_summary(combo_df))
     return paths
 
 
