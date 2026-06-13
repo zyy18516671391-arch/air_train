@@ -308,6 +308,60 @@ def plot_counterfactual(counterfactual):
     return path
 
 
+def plot_energy_background():
+    periods = ["年初\n(EIA为2月)", "4月", "5月"]
+    brent = [71, 117, 107]
+    jet_fuel = [96, 188, 158]
+    x = list(range(len(periods)))
+    width = 0.34
+
+    fig, ax = plt.subplots(figsize=(9, 5.2), dpi=300)
+    brent_bars = ax.bar(
+        [value - width / 2 for value in x],
+        brent,
+        width,
+        color="#64748b",
+        label="Brent现货均价（EIA）",
+    )
+    fuel_bars = ax.bar(
+        [value + width / 2 for value in x],
+        jet_fuel,
+        width,
+        color="#7c3aed",
+        label="全球航空煤油均价（IATA）",
+    )
+    for bars in (brent_bars, fuel_bars):
+        for bar in bars:
+            ax.text(
+                bar.get_x() + bar.get_width() / 2,
+                bar.get_height() + 4,
+                f"{bar.get_height():.0f}",
+                ha="center",
+                va="bottom",
+                fontsize=10,
+            )
+    ax.set_xticks(x)
+    ax.set_xticklabels(periods)
+    ax.set_ylim(0, 215)
+    ax.set_ylabel("美元/桶")
+    ax.set_title("2026年国际原油与航空燃油价格背景", fontsize=15, fontweight="bold")
+    ax.grid(True, axis="y", color="#e5e7eb", linewidth=0.8)
+    ax.legend(frameon=False, loc="upper left")
+    ax.text(
+        0.01,
+        0.02,
+        "来源：EIA 2026年6月《短期能源展望》；IATA 2026年航空燃油简报。",
+        transform=ax.transAxes,
+        fontsize=9,
+        color="#4b5563",
+    )
+    fig.tight_layout()
+    path = FIGURE_DIR / "国际能源价格背景对比.png"
+    fig.savefig(path, bbox_inches="tight")
+    plt.close(fig)
+    return path
+
+
 def main():
     configure_matplotlib()
     FIGURE_DIR.mkdir(parents=True, exist_ok=True)
@@ -317,7 +371,7 @@ def main():
     detail = load_ticket_detail()
     counterfactual, baseline = build_counterfactual(detail)
     write_workbook(detail, counterfactual, baseline)
-    paths = [plot_fee_stages(), plot_counterfactual(counterfactual)]
+    paths = [plot_fee_stages(), plot_energy_background(), plot_counterfactual(counterfactual)]
 
     print(f"购票日期映射记录: {len(detail)} 条")
     print(f"输出Excel: {OUTPUT_FILE}")
