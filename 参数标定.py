@@ -103,12 +103,10 @@ def run_logit(df_model):
 def extract_result(result):
     beta_p = result.params["Delta_P_100"]
     beta_t = result.params["Delta_T"]
-    vot = abs((beta_t / beta_p) * 100) if beta_p != 0 else float("nan")
     return {
         "const": result.params["const"],
         "beta_p": beta_p,
         "beta_t": beta_t,
-        "vot": vot,
         "p_const": result.pvalues["const"],
         "p_beta_p": result.pvalues["Delta_P_100"],
         "p_beta_t": result.pvalues["Delta_T"],
@@ -209,8 +207,7 @@ def print_summary(summary):
         "参数: "
         f"const={summary['const']:.6f}, "
         f"beta_p={summary['beta_p']:.6f}, "
-        f"beta_t={summary['beta_t']:.6f}, "
-        f"VOT={summary['vot']:.2f} 元/小时"
+        f"beta_t={summary['beta_t']:.6f}"
     )
     print(
         "检验: "
@@ -231,8 +228,7 @@ def print_cal4_defaults(summary_df):
             "{"
             f"\"const\": {row['const']:.6f}, "
             f"\"beta_p\": {row['beta_p']:.6f}, "
-            f"\"beta_t\": {row['beta_t']:.6f}, "
-            f"\"vot\": {row['vot']:.6f}"
+            f"\"beta_t\": {row['beta_t']:.6f}"
             "}"
         )
 
